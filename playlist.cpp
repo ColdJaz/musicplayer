@@ -19,8 +19,8 @@ Playlist::~Playlist(){
     }
 }
 
-void Playlist::addSong(const QString &title, const QString &filePath, qint64 duration){
-    Song* newSong= new Song(title, filePath, duration);
+void Playlist::addSong(const QString &title, const QString &filePath, qint64 duration, const QString &songId){
+    Song* newSong= new Song(title, filePath, duration, songId);
 
     if (head ==nullptr){
         // then set as first song

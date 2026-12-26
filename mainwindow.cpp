@@ -94,6 +94,30 @@ MainWindow::MainWindow(QWidget *parent)
     //stop n remove buttons
     connect(ui->removeButton, &QPushButton::clicked, this, &MainWindow::removeSelectedSong);
     connect(ui->stopButton, &QPushButton::clicked, this, &MainWindow::stopPlayback);
+
+    // Navidrome client
+    navidrome = new NavidromeClient(this);
+
+    connect(navidrome, &NavidromeClient::loginSucceeded, this, [this](){
+        statusBar()->showMessage("Connected to Navidrome as " + navidrome->username());
+        navidrome->fetchRandomSongs(20);
+    });
+    connect(navidrome, &NavidromeClient::loginFailed, this, [this](const QString &message){
+        statusBar()->showMessage("Navidrome login failed: " + message);
+        qDebug() << "Navidrome login failed:" << message;
+    });
+    connect(navidrome, &NavidromeClient::requestFailed, this, [this](const QString &message){
+        statusBar()->showMessage("Navidrome error: " + message);
+        qDebug() << "Navidrome error:" << message;
+    });
+    connect(navidrome, &NavidromeClient::songsReceived,
+            this, &MainWindow::onNavidromeSongs);
+
+    // Temporary test menu, replaced later by a real login screen
+    QMenu *navidromeMenu = menuBar()->addMenu("Navidrome");
+    QAction *demoAction = new QAction("Connect to Demo Server", this);
+    connect(demoAction, &QAction::triggered, this, &MainWindow::connectToDemoServer);
+    navidromeMenu->addAction(demoAction);
 }
 
 MainWindow::~MainWindow()
@@ -178,7 +202,7 @@ void MainWindow::onDurationChanged(qint64 duration) {
 void MainWindow::nextSong(){
     Song* song = playlist->next();
     if (song){
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
         qDebug() << "Now playing:" << song->title;
@@ -193,7 +217,7 @@ void MainWindow::nextSong(){
 void MainWindow::previousSong(){
     Song* song = playlist->previous();
     if (song){
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
         qDebug() << "Now playing:" << song->title;
@@ -242,7 +266,7 @@ void MainWindow::onPlaylistItemClicked(QListWidgetItem *item){
     Song* song = playlist->setCurrentByIndex(index);
 
     if (song) {
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
 
@@ -296,7 +320,7 @@ void MainWindow::removeSelectedSong(){
         Song* newCurrent = playlist->getCurrent();
         if (newCurrent){
             //updating if there is a new song in line, statrts playing it and moves along
-            player->setSource(QUrl::fromLocalFile(newCurrent->filePath));
+            player->setSource(urlFor(newCurrent));
             player->play();
             setWindowTitle("Music Player - " + newCurrent->title);
             updatePlaylistSelection();
@@ -312,4 +336,43 @@ void MainWindow::removeSelectedSong(){
 
 void MainWindow::stopPlayback(){
     player->stop();
+}
+
+// ---------------- Navidrome ----------------
+
+// Decides where a song's audio comes from
+QUrl MainWindow::urlFor(const Song* song) const {
+    if (!song->songId.isEmpty())
+        return navidrome->streamUrl(song->songId);   // remote: build a fresh stream URL
+    return QUrl::fromLocalFile(song->filePath);        // local file
+}
+
+// Temporary: uses the public Navidrome demo server
+void MainWindow::connectToDemoServer(){
+    navidrome->setCredentials("https://demo.navidrome.org", "demo", "demo");
+    statusBar()->showMessage("Connecting to Navidrome...");
+    navidrome->login();
+}
+
+void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){
+    int firstNewIndex = playlist->size();
+
+    for (const RemoteSong &s : songs){
+        QString label = s.artist.isEmpty() ? s.title : s.artist + " - " + s.title;
+        // filePath stays empty: remote songs are found by their ID instead
+        playlist->addSong(label, QString(), s.durationMs, s.id);
+        ui->playlistWidget->addItem(label);
+    }
+    qDebug() << "Loaded" << songs.size() << "songs from Navidrome";
+
+    // If nothing is playing, start the first song we just added
+    if (!songs.isEmpty() && player->playbackState() != QMediaPlayer::PlayingState){
+        Song* first = playlist->setCurrentByIndex(firstNewIndex);
+        if (first){
+            player->setSource(urlFor(first));
+            player->play();
+            setWindowTitle("Music Player - " + first->title);
+            updatePlaylistSelection();
+        }
+    }
 }

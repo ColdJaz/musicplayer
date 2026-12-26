@@ -8,6 +8,7 @@
 #include <QFileDialog>
 #include <QUrl>
 #include "playlist.h"
+#include "navidromeclient.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -40,6 +41,8 @@ private slots:
     void onMediaStatusChanged(QMediaPlayer::MediaStatus status);
     void removeSelectedSong();
     void stopPlayback();
+    void connectToDemoServer();
+    void onNavidromeSongs(const QList<RemoteSong> &songs);
 
 
 private:
@@ -50,6 +53,9 @@ private:
     QMediaPlayer *player;
     QAudioOutput *audioOutput;
     void updatePlaylistSelection();
+
+    NavidromeClient *navidrome;
+    QUrl urlFor(const Song* song) const;   // local file or Navidrome stream
 
 };
 #endif // MAINWINDOW_H
