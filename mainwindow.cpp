@@ -12,6 +12,7 @@
 #include <QAction>
 #include <QFileInfo>
 #include "playlist.h"
+#include "loginpage.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -118,6 +119,10 @@ MainWindow::MainWindow(QWidget *parent)
     QAction *demoAction = new QAction("Connect to Demo Server", this);
     connect(demoAction, &QAction::triggered, this, &MainWindow::connectToDemoServer);
     navidromeMenu->addAction(demoAction);
+
+    QAction *previewLoginAction = new QAction("Preview Login Page", this);
+    connect(previewLoginAction, &QAction::triggered, this, &MainWindow::previewLoginPage);
+    navidromeMenu->addAction(previewLoginAction);
 }
 
 MainWindow::~MainWindow()
@@ -352,6 +357,21 @@ void MainWindow::connectToDemoServer(){
     navidrome->setCredentials("https://demo.navidrome.org", "demo", "demo");
     statusBar()->showMessage("Connecting to Navidrome...");
     navidrome->login();
+}
+
+// Temporary: opens the login page in its own window so it can be tested before it's connected
+void MainWindow::previewLoginPage(){
+    LoginPage *page = new LoginPage(this);
+    page->setWindowFlag(Qt::Window);              // a separate window, not drawn inside this one
+    page->setAttribute(Qt::WA_DeleteOnClose);
+
+    connect(page, &LoginPage::loginRequested, this,
+            [](const QString &server, const QString &username, const QString &){
+        // the password is left out on purpose: never print passwords
+        qDebug() << "Login requested:" << server << username;
+    });
+
+    page->show();
 }
 
 void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){

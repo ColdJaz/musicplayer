@@ -42,6 +42,7 @@ private slots:
     void removeSelectedSong();
     void stopPlayback();
     void connectToDemoServer();
+    void previewLoginPage();
     void onNavidromeSongs(const QList<RemoteSong> &songs);
 
 
