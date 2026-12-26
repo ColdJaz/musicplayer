@@ -94,6 +94,11 @@
        </item>
        <item>
         <widget class="QPushButton" name="stopButton">
+         <property name="font">
+          <font>
+           <family>.AppleSystemUIFont</family>
+          </font>
+         </property>
          <property name="text">
           <string>Stop</string>
          </property>

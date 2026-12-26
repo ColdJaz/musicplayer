@@ -1,9 +1,8 @@
 #ifndef SONG_H
 #define SONG_H
 
-#endif // SONG_H
-
 #include <QString>
+
 struct Song {
     QString title;
     QString filePath;
@@ -21,3 +20,5 @@ struct Song {
         , next(nullptr)
     {}
 };
+
+#endif // SONG_H

@@ -23,11 +23,8 @@ MainWindow::MainWindow(QWidget *parent)
     audioOutput = new QAudioOutput(this);
 
     player->setAudioOutput(audioOutput);
-
-    connect(player, &QMediaPlayer::playbackStateChanged,this, [](QMediaPlayer::PlaybackState state){
-        qDebug() << "State changed: "<< state;
-    });
-
+    // start the audio at whatever the slider shows (otherwise audio is 100% while slider says 50%)
+    audioOutput->setVolume(ui->volumeSlider->value() / 100.0f);
 
     connect(player, &QMediaPlayer::errorOccurred, this,
             [](QMediaPlayer::Error error, const QString &errorString){
@@ -50,7 +47,7 @@ MainWindow::MainWindow(QWidget *parent)
     QMenu *playbackMenu = menuBar()->addMenu("Playback");
 
     QAction *playPauseAction = new QAction("Play/Pause", this);
-    openAction->setShortcut(QKeySequence("Space"));
+    playPauseAction->setShortcut(QKeySequence("Space"));
     connect(playPauseAction, &QAction::triggered, this, &MainWindow::playPause);
 
     playbackMenu->addAction(playPauseAction);
@@ -112,7 +109,7 @@ void MainWindow::openFile(){
         "Open Audio File",
         QDir::homePath(),
         // This allows us to prompt the user
-        "Audio Files (*.mp3 *.wav *.flav *.ogg *.aiff)"
+        "Audio Files (*.mp3 *.wav *.flac *.ogg *.aiff)"
         );
 
     if (!filePath.isEmpty()){
@@ -247,7 +244,7 @@ void MainWindow::onPlaylistItemClicked(QListWidgetItem *item){
     if (song) {
         player->setSource(QUrl::fromLocalFile(song->filePath));
         player->play();
-        setWindowTitle("MusicPlayer - " + song->title);
+        setWindowTitle("Music Player - " + song->title);
 
     }
 
