@@ -9,8 +9,10 @@ public:
     Playlist();
     ~Playlist();
 
-    void addSong(const QString &title, const QString &filePath, qint64 duration);
+    void addSong(const QString &title, const QString &filePath, qint64 duration,
+                 const QString &songId = QString());
     void removeSong(Song* song);
+    void clear();   // removes every song
 
     Song* next();
     Song* previous();

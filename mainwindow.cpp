@@ -11,7 +11,11 @@
 #include <QMenuBar>
 #include <QAction>
 #include <QFileInfo>
+#include <QStackedWidget>
+#include <QQuickWidget>
+#include <QQmlContext>
 #include "playlist.h"
+#include "logincontroller.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -65,6 +69,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(prevAction, &QAction::triggered, this, &MainWindow::previousSong);
     playbackMenu->addAction(prevAction);
 
+    playerActions = {openAction, playPauseAction, nextAction, prevAction};
+
     //volume slider ui link
 
     connect(ui->volumeSlider, &QSlider::valueChanged,
@@ -94,6 +100,18 @@ MainWindow::MainWindow(QWidget *parent)
     //stop n remove buttons
     connect(ui->removeButton, &QPushButton::clicked, this, &MainWindow::removeSelectedSong);
     connect(ui->stopButton, &QPushButton::clicked, this, &MainWindow::stopPlayback);
+
+    // Navidrome client
+    navidrome = new NavidromeClient(this);
+
+    connect(navidrome, &NavidromeClient::requestFailed, this, [this](const QString &message){
+        statusBar()->showMessage("Navidrome error: " + message);
+        qDebug() << "Navidrome error:" << message;
+    });
+    connect(navidrome, &NavidromeClient::songsReceived,
+            this, &MainWindow::onNavidromeSongs);
+
+    setupPages();
 }
 
 MainWindow::~MainWindow()
@@ -178,7 +196,7 @@ void MainWindow::onDurationChanged(qint64 duration) {
 void MainWindow::nextSong(){
     Song* song = playlist->next();
     if (song){
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
         qDebug() << "Now playing:" << song->title;
@@ -193,7 +211,7 @@ void MainWindow::nextSong(){
 void MainWindow::previousSong(){
     Song* song = playlist->previous();
     if (song){
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
         qDebug() << "Now playing:" << song->title;
@@ -242,7 +260,7 @@ void MainWindow::onPlaylistItemClicked(QListWidgetItem *item){
     Song* song = playlist->setCurrentByIndex(index);
 
     if (song) {
-        player->setSource(QUrl::fromLocalFile(song->filePath));
+        player->setSource(urlFor(song));
         player->play();
         setWindowTitle("Music Player - " + song->title);
 
@@ -296,7 +314,7 @@ void MainWindow::removeSelectedSong(){
         Song* newCurrent = playlist->getCurrent();
         if (newCurrent){
             //updating if there is a new song in line, statrts playing it and moves along
-            player->setSource(QUrl::fromLocalFile(newCurrent->filePath));
+            player->setSource(urlFor(newCurrent));
             player->play();
             setWindowTitle("Music Player - " + newCurrent->title);
             updatePlaylistSelection();
@@ -312,4 +330,98 @@ void MainWindow::removeSelectedSong(){
 
 void MainWindow::stopPlayback(){
     player->stop();
+}
+
+// ---------------- Navidrome ----------------
+
+// Decides where a song's audio comes from
+QUrl MainWindow::urlFor(const Song* song) const {
+    if (!song->songId.isEmpty())
+        return navidrome->streamUrl(song->songId);   // remote: build a fresh stream URL
+    return QUrl::fromLocalFile(song->filePath);        // local file
+}
+
+// Puts the login page and the player in a stack, which shows one page at a time
+void MainWindow::setupPages(){
+    loginPage = new QQuickWidget(this);
+
+    // child of loginPage, so it stays alive as long as the QML that uses it
+    loginController = new LoginController(navidrome, loginPage);
+    connect(loginController, &LoginController::loggedIn, this, &MainWindow::onLoggedIn);
+    connect(loginController, &LoginController::loggedOut, this, &MainWindow::onLoggedOut);
+
+    QMenu *accountMenu = menuBar()->addMenu("Account");
+    QAction *logoutAction = new QAction("Log Out", this);
+    connect(logoutAction, &QAction::triggered, loginController, &LoginController::logout);
+    accountMenu->addAction(logoutAction);
+    playerActions.append(logoutAction);   // off on the login page, like the player's actions
+
+    loginPage->setResizeMode(QQuickWidget::SizeRootObjectToView);   // QML fills the window
+    // must come before setSource, so the name exists when the QML file loads
+    loginPage->rootContext()->setContextProperty("loginController", loginController);
+    loginPage->setSource(QUrl("qrc:/qt/qml/PlayerUi/qml/LoginPage.qml"));
+
+    playerPage = takeCentralWidget();   // everything designed in mainwindow.ui
+
+    pages = new QStackedWidget(this);
+    pages->addWidget(loginPage);
+    pages->addWidget(playerPage);
+    setCentralWidget(pages);
+
+    // start on the login page, with the player's menus and shortcuts switched off
+    pages->setCurrentWidget(loginPage);
+    loginPage->setFocus();
+    setPlayerActionsEnabled(false);
+    setWindowTitle("Music Player");
+}
+
+void MainWindow::setPlayerActionsEnabled(bool enabled){
+    for (QAction *action : playerActions)
+        action->setEnabled(enabled);
+}
+
+void MainWindow::onLoggedIn(){
+    pages->setCurrentWidget(playerPage);
+    setPlayerActionsEnabled(true);
+    statusBar()->showMessage("Connected to Navidrome as " + navidrome->username());
+    navidrome->fetchRandomSongs(20);
+}
+
+// Empties the player and goes back to the login page
+void MainWindow::onLoggedOut(){
+    player->stop();
+    player->setSource(QUrl());
+    playlist->clear();
+    ui->playlistWidget->clear();
+    ui->progressSlider->setValue(0);
+
+    setPlayerActionsEnabled(false);
+    setWindowTitle("Music Player");
+    statusBar()->clearMessage();
+
+    pages->setCurrentWidget(loginPage);
+    loginPage->setFocus();
+}
+
+void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){
+    int firstNewIndex = playlist->size();
+
+    for (const RemoteSong &s : songs){
+        QString label = s.artist.isEmpty() ? s.title : s.artist + " - " + s.title;
+        // filePath stays empty: remote songs are found by their ID instead
+        playlist->addSong(label, QString(), s.durationMs, s.id);
+        ui->playlistWidget->addItem(label);
+    }
+    qDebug() << "Loaded" << songs.size() << "songs from Navidrome";
+
+    // If nothing is playing, start the first song we just added
+    if (!songs.isEmpty() && player->playbackState() != QMediaPlayer::PlayingState){
+        Song* first = playlist->setCurrentByIndex(firstNewIndex);
+        if (first){
+            player->setSource(urlFor(first));
+            player->play();
+            setWindowTitle("Music Player - " + first->title);
+            updatePlaylistSelection();
+        }
+    }
 }

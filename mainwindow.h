@@ -8,6 +8,11 @@
 #include <QFileDialog>
 #include <QUrl>
 #include "playlist.h"
+#include "navidromeclient.h"
+
+class QStackedWidget;
+class QQuickWidget;
+class LoginController;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -40,6 +45,9 @@ private slots:
     void onMediaStatusChanged(QMediaPlayer::MediaStatus status);
     void removeSelectedSong();
     void stopPlayback();
+    void onLoggedIn();
+    void onLoggedOut();
+    void onNavidromeSongs(const QList<RemoteSong> &songs);
 
 
 private:
@@ -50,6 +58,18 @@ private:
     QMediaPlayer *player;
     QAudioOutput *audioOutput;
     void updatePlaylistSelection();
+
+    // the two pages of the app, shown one at a time
+    void setupPages();
+    void setPlayerActionsEnabled(bool enabled);
+    QList<QAction*> playerActions;
+    QStackedWidget *pages;
+    QQuickWidget *loginPage;    // QML
+    QWidget *playerPage;        // the widgets from mainwindow.ui
+    LoginController *loginController;
+
+    NavidromeClient *navidrome;
+    QUrl urlFor(const Song* song) const;   // local file or Navidrome stream
 
 };
 #endif // MAINWINDOW_H
