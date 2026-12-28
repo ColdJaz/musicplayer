@@ -29,6 +29,7 @@ public:
 
     void setCredentials(const QString &serverUrl, const QString &username, const QString &password);
     void login();                          // checks the credentials with /rest/ping
+    void logout();                         // forgets the login details
     void fetchRandomSongs(int count = 20); // asks the server for some random songs
 
     // Builds a playable URL for a song. Contains login details, so never save it.

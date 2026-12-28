@@ -60,6 +60,12 @@ void Playlist::removeSong(Song* song){
 
 }
 
+void Playlist::clear(){
+    // removeSong() moves head forward each time, until the list is empty
+    while (head != nullptr)
+        removeSong(head);
+}
+
 Song* Playlist::next(){
     if (current && current->next){
         current = current->next;

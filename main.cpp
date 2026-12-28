@@ -15,6 +15,10 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    // names the settings file where QSettings saves the server address and username
+    QCoreApplication::setOrganizationName("musicplayer");
+    QCoreApplication::setApplicationName("musicplayer");
+
     // "Basic" looks the same on every system and lets us restyle every control
     QQuickStyle::setStyle("Basic");
 

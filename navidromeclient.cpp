@@ -136,6 +136,22 @@ void NavidromeClient::login()
         });
 }
 
+void NavidromeClient::logout()
+{
+    // Drop requests that are still waiting, so their songs can't show up after logging out
+    const QList<QNetworkReply *> waiting = network->findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : waiting) {
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+
+    server.clear();
+    user.clear();
+    password.clear();
+    loggedIn = false;
+}
+
 void NavidromeClient::fetchRandomSongs(int count)
 {
     QUrlQuery extra;

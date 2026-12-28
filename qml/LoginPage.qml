@@ -12,6 +12,9 @@ Rectangle {
     readonly property color errorColor: "#c0392b"
     color: "#f4f1ec"
 
+    // true when we remember someone, so they only need to type their password
+    readonly property bool knownUser: loginController.savedUsername !== ""
+
     function submit() {
         loginController.login(serverField.text, usernameField.text, passwordField.text)
     }
@@ -39,7 +42,8 @@ Rectangle {
         TextField {
             id: serverField
             placeholderText: "https://music.example.com"
-            focus: true
+            text: loginController.savedServer
+            focus: !page.knownUser
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
             Layout.fillWidth: true
             onAccepted: page.submit()   // Enter key
@@ -48,6 +52,7 @@ Rectangle {
         Label { text: "Username"; color: page.textColor }
         TextField {
             id: usernameField
+            text: loginController.savedUsername
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             Layout.fillWidth: true
             onAccepted: page.submit()
@@ -57,6 +62,7 @@ Rectangle {
         TextField {
             id: passwordField
             echoMode: TextInput.Password
+            focus: page.knownUser
             Layout.fillWidth: true
             onAccepted: page.submit()
         }
@@ -83,5 +89,6 @@ Rectangle {
     Connections {
         target: loginController
         function onLoggedIn() { passwordField.clear() }
+        function onLoggedOut() { passwordField.forceActiveFocus() }
     }
 }

@@ -348,6 +348,13 @@ void MainWindow::setupPages(){
     // child of loginPage, so it stays alive as long as the QML that uses it
     loginController = new LoginController(navidrome, loginPage);
     connect(loginController, &LoginController::loggedIn, this, &MainWindow::onLoggedIn);
+    connect(loginController, &LoginController::loggedOut, this, &MainWindow::onLoggedOut);
+
+    QMenu *accountMenu = menuBar()->addMenu("Account");
+    QAction *logoutAction = new QAction("Log Out", this);
+    connect(logoutAction, &QAction::triggered, loginController, &LoginController::logout);
+    accountMenu->addAction(logoutAction);
+    playerActions.append(logoutAction);   // off on the login page, like the player's actions
 
     loginPage->setResizeMode(QQuickWidget::SizeRootObjectToView);   // QML fills the window
     // must come before setSource, so the name exists when the QML file loads
@@ -378,6 +385,22 @@ void MainWindow::onLoggedIn(){
     setPlayerActionsEnabled(true);
     statusBar()->showMessage("Connected to Navidrome as " + navidrome->username());
     navidrome->fetchRandomSongs(20);
+}
+
+// Empties the player and goes back to the login page
+void MainWindow::onLoggedOut(){
+    player->stop();
+    player->setSource(QUrl());
+    playlist->clear();
+    ui->playlistWidget->clear();
+    ui->progressSlider->setValue(0);
+
+    setPlayerActionsEnabled(false);
+    setWindowTitle("Music Player");
+    statusBar()->clearMessage();
+
+    pages->setCurrentWidget(loginPage);
+    loginPage->setFocus();
 }
 
 void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){

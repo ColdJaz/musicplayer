@@ -1,6 +1,7 @@
 #include "logincontroller.h"
 #include "navidromeclient.h"
 
+#include <QSettings>
 #include <QUrl>
 
 LoginController::LoginController(NavidromeClient *client, QObject *parent)
@@ -9,6 +10,12 @@ LoginController::LoginController(NavidromeClient *client, QObject *parent)
 {
     connect(navidrome, &NavidromeClient::loginSucceeded, this, [this]() {
         setBusy(false);
+
+        // remember these for next time. The password is never saved.
+        QSettings settings;
+        settings.setValue("login/server", pendingServer);
+        settings.setValue("login/username", navidrome->username());
+
         emit loggedIn();
     });
     connect(navidrome, &NavidromeClient::loginFailed, this, [this](const QString &message) {
@@ -42,8 +49,26 @@ void LoginController::login(const QString &serverUrl, const QString &username, c
 
     setErrorMessage("");
     setBusy(true);
+    pendingServer = server;
     navidrome->setCredentials(server, user, password);
     navidrome->login();   // the answer arrives later, in the constructor's two connects
+}
+
+void LoginController::logout()
+{
+    navidrome->logout();
+    setErrorMessage("");
+    emit loggedOut();
+}
+
+QString LoginController::savedServer() const
+{
+    return QSettings().value("login/server").toString();   // empty if nothing was saved
+}
+
+QString LoginController::savedUsername() const
+{
+    return QSettings().value("login/username").toString();
 }
 
 void LoginController::setBusy(bool busy)

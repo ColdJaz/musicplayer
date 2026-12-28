@@ -46,6 +46,7 @@ private slots:
     void removeSelectedSong();
     void stopPlayback();
     void onLoggedIn();
+    void onLoggedOut();
     void onNavidromeSongs(const QList<RemoteSong> &songs);
 
 
