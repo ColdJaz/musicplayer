@@ -44,7 +44,7 @@ QUrlQuery NavidromeClient::authQuery(bool json) const
     QString token = QCryptographicHash::hash((password + salt).toUtf8(),
                                              QCryptographicHash::Md5).toHex();
     QUrlQuery q;
-    q.addQueryItem("u", user);
+    q.addQueryItem("u", QString::fromLatin1(QUrl::toPercentEncoding(user)));   // keeps "+" and "&" intact
     q.addQueryItem("t", token);
     q.addQueryItem("s", salt);
     q.addQueryItem("v", API_VERSION);
@@ -64,11 +64,34 @@ QUrl NavidromeClient::apiUrl(const QString &endpoint, const QUrlQuery &extra, bo
     return url;
 }
 
+// Our own messages, because Qt's errorString() can contain the full request URL,
+// which includes login details
+static QString networkErrorText(QNetworkReply *reply)
+{
+    switch (reply->error()) {
+    case QNetworkReply::HostNotFoundError:
+        return "Couldn't find that server. Check the address and your internet connection.";
+    case QNetworkReply::ConnectionRefusedError:
+        return "The server refused the connection. Is Navidrome running there?";
+    case QNetworkReply::OperationCanceledError:   // what our 15 second timeout reports
+    case QNetworkReply::TimeoutError:
+        return "The server took too long to answer.";
+    case QNetworkReply::SslHandshakeFailedError:
+        return "Couldn't make a secure connection to that server.";
+    case QNetworkReply::ContentNotFoundError:
+        return "No Navidrome server found at that address.";
+    default:
+        return QString("Couldn't reach the server (network error %1).").arg(int(reply->error()));
+    }
+}
+
 void NavidromeClient::get(const QString &endpoint, const QUrlQuery &extra,
                           std::function<void(const QJsonObject &)> onSuccess,
                           std::function<void(const QString &)> onError)
 {
-    QNetworkReply *reply = network->get(QNetworkRequest(apiUrl(endpoint, extra)));
+    QNetworkRequest request(apiUrl(endpoint, extra));
+    request.setTransferTimeout(15000);   // give up after 15 seconds without data
+    QNetworkReply *reply = network->get(request);
 
     // Runs later, when the server answers
     connect(reply, &QNetworkReply::finished, this, [reply, onSuccess, onError]() {
@@ -76,7 +99,7 @@ void NavidromeClient::get(const QString &endpoint, const QUrlQuery &extra,
 
         // Problem reaching the server at all (wrong address, offline, ...)
         if (reply->error() != QNetworkReply::NoError) {
-            onError(reply->errorString());
+            onError(networkErrorText(reply));
             return;
         }
 

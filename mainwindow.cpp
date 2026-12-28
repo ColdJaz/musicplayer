@@ -11,8 +11,11 @@
 #include <QMenuBar>
 #include <QAction>
 #include <QFileInfo>
+#include <QStackedWidget>
+#include <QQuickWidget>
+#include <QQmlContext>
 #include "playlist.h"
-#include "loginpage.h"
+#include "logincontroller.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -66,6 +69,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(prevAction, &QAction::triggered, this, &MainWindow::previousSong);
     playbackMenu->addAction(prevAction);
 
+    playerActions = {openAction, playPauseAction, nextAction, prevAction};
+
     //volume slider ui link
 
     connect(ui->volumeSlider, &QSlider::valueChanged,
@@ -99,14 +104,6 @@ MainWindow::MainWindow(QWidget *parent)
     // Navidrome client
     navidrome = new NavidromeClient(this);
 
-    connect(navidrome, &NavidromeClient::loginSucceeded, this, [this](){
-        statusBar()->showMessage("Connected to Navidrome as " + navidrome->username());
-        navidrome->fetchRandomSongs(20);
-    });
-    connect(navidrome, &NavidromeClient::loginFailed, this, [this](const QString &message){
-        statusBar()->showMessage("Navidrome login failed: " + message);
-        qDebug() << "Navidrome login failed:" << message;
-    });
     connect(navidrome, &NavidromeClient::requestFailed, this, [this](const QString &message){
         statusBar()->showMessage("Navidrome error: " + message);
         qDebug() << "Navidrome error:" << message;
@@ -114,15 +111,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(navidrome, &NavidromeClient::songsReceived,
             this, &MainWindow::onNavidromeSongs);
 
-    // Temporary test menu, replaced later by a real login screen
-    QMenu *navidromeMenu = menuBar()->addMenu("Navidrome");
-    QAction *demoAction = new QAction("Connect to Demo Server", this);
-    connect(demoAction, &QAction::triggered, this, &MainWindow::connectToDemoServer);
-    navidromeMenu->addAction(demoAction);
-
-    QAction *previewLoginAction = new QAction("Preview Login Page", this);
-    connect(previewLoginAction, &QAction::triggered, this, &MainWindow::previewLoginPage);
-    navidromeMenu->addAction(previewLoginAction);
+    setupPages();
 }
 
 MainWindow::~MainWindow()
@@ -352,26 +341,43 @@ QUrl MainWindow::urlFor(const Song* song) const {
     return QUrl::fromLocalFile(song->filePath);        // local file
 }
 
-// Temporary: uses the public Navidrome demo server
-void MainWindow::connectToDemoServer(){
-    navidrome->setCredentials("https://demo.navidrome.org", "demo", "demo");
-    statusBar()->showMessage("Connecting to Navidrome...");
-    navidrome->login();
+// Puts the login page and the player in a stack, which shows one page at a time
+void MainWindow::setupPages(){
+    loginPage = new QQuickWidget(this);
+
+    // child of loginPage, so it stays alive as long as the QML that uses it
+    loginController = new LoginController(navidrome, loginPage);
+    connect(loginController, &LoginController::loggedIn, this, &MainWindow::onLoggedIn);
+
+    loginPage->setResizeMode(QQuickWidget::SizeRootObjectToView);   // QML fills the window
+    // must come before setSource, so the name exists when the QML file loads
+    loginPage->rootContext()->setContextProperty("loginController", loginController);
+    loginPage->setSource(QUrl("qrc:/qt/qml/PlayerUi/qml/LoginPage.qml"));
+
+    playerPage = takeCentralWidget();   // everything designed in mainwindow.ui
+
+    pages = new QStackedWidget(this);
+    pages->addWidget(loginPage);
+    pages->addWidget(playerPage);
+    setCentralWidget(pages);
+
+    // start on the login page, with the player's menus and shortcuts switched off
+    pages->setCurrentWidget(loginPage);
+    loginPage->setFocus();
+    setPlayerActionsEnabled(false);
+    setWindowTitle("Music Player");
 }
 
-// Temporary: opens the login page in its own window so it can be tested before it's connected
-void MainWindow::previewLoginPage(){
-    LoginPage *page = new LoginPage(this);
-    page->setWindowFlag(Qt::Window);              // a separate window, not drawn inside this one
-    page->setAttribute(Qt::WA_DeleteOnClose);
+void MainWindow::setPlayerActionsEnabled(bool enabled){
+    for (QAction *action : playerActions)
+        action->setEnabled(enabled);
+}
 
-    connect(page, &LoginPage::loginRequested, this,
-            [](const QString &server, const QString &username, const QString &){
-        // the password is left out on purpose: never print passwords
-        qDebug() << "Login requested:" << server << username;
-    });
-
-    page->show();
+void MainWindow::onLoggedIn(){
+    pages->setCurrentWidget(playerPage);
+    setPlayerActionsEnabled(true);
+    statusBar()->showMessage("Connected to Navidrome as " + navidrome->username());
+    navidrome->fetchRandomSongs(20);
 }
 
 void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){
