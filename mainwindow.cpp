@@ -1,21 +1,18 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
 
-//media libraries
-#include <QMediaPlayer>
-#include <QAudioOutput>
 #include <QUrl>
 #include <QFileDialog>
 #include <QDir>
 #include <QDebug>
 #include <QMenuBar>
 #include <QAction>
-#include <QFileInfo>
 #include <QStackedWidget>
 #include <QQuickWidget>
 #include <QQmlContext>
-#include "playlist.h"
 #include "logincontroller.h"
+#include "navidromeclient.h"
+#include "playercontroller.h"
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -23,20 +20,8 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    player = new QMediaPlayer(this);
-    audioOutput = new QAudioOutput(this);
-
-    player->setAudioOutput(audioOutput);
-    // start the audio at whatever the slider shows (otherwise audio is 100% while slider says 50%)
-    audioOutput->setVolume(ui->volumeSlider->value() / 100.0f);
-
-    connect(player, &QMediaPlayer::errorOccurred, this,
-            [](QMediaPlayer::Error error, const QString &errorString){
-        qDebug() << "Error:" << errorString;
-    });
-
-    connect(player, &QMediaPlayer::positionChanged, this, &MainWindow::onPositionChanged);
-    connect(player, &QMediaPlayer::durationChanged, this, &MainWindow::onDurationChanged);
+    navidrome = new NavidromeClient(this);
+    player = new PlayerController(navidrome, this);
 
     // all of the following is working to have a menu bar that is attempting to open a file without ui
     QMenu *fileMenu = menuBar()->addMenu("File");
@@ -52,71 +37,72 @@ MainWindow::MainWindow(QWidget *parent)
 
     QAction *playPauseAction = new QAction("Play/Pause", this);
     playPauseAction->setShortcut(QKeySequence("Space"));
-    connect(playPauseAction, &QAction::triggered, this, &MainWindow::playPause);
+    connect(playPauseAction, &QAction::triggered, player, &PlayerController::playPause);
 
     playbackMenu->addAction(playPauseAction);
-
-    playlist = new Playlist();
 
     // more playback menu functionality
     QAction *nextAction = new QAction("Next", this);
     nextAction->setShortcut(QKeySequence("Right"));
-    connect(nextAction, &QAction::triggered, this, &MainWindow::nextSong);
+    connect(nextAction, &QAction::triggered, player, &PlayerController::next);
     playbackMenu->addAction(nextAction);
 
     QAction *prevAction = new QAction("Prev", this);
     prevAction->setShortcut(QKeySequence("Left"));
-    connect(prevAction, &QAction::triggered, this, &MainWindow::previousSong);
+    connect(prevAction, &QAction::triggered, player, &PlayerController::previous);
     playbackMenu->addAction(prevAction);
 
     playerActions = {openAction, playPauseAction, nextAction, prevAction};
 
-    //volume slider ui link
-
-    connect(ui->volumeSlider, &QSlider::valueChanged,
-            this, &MainWindow::onVolumeChanged);
-
-    // navgiation buttons
-    connect(ui->prevButton, &QPushButton::clicked,
-            this, &MainWindow::previousSong);
-    connect(ui->playPauseButton, &QPushButton::clicked,
-            this, &MainWindow::playPause);
-    connect(ui->nextButton, &QPushButton::clicked,
-            this, &MainWindow::nextSong);
-    connect(player, &QMediaPlayer::playbackStateChanged,
-            this, &MainWindow::onPlaybackStateChanged);
-
-    //progress slider link
-    connect(ui->progressSlider, &QSlider::sliderMoved, this, &MainWindow::onSliderMoved);
-
-    //link to playlist item clicked
-    connect(ui->playlistWidget, &QListWidget::itemClicked,
-            this, &MainWindow::onPlaylistItemClicked);
-
-    //auto advance link
-    connect(player, &QMediaPlayer::mediaStatusChanged,
-            this, &MainWindow::onMediaStatusChanged);
-
-    //stop n remove buttons
+    // the controls tell the player what to do
+    connect(ui->prevButton, &QPushButton::clicked, player, &PlayerController::previous);
+    connect(ui->playPauseButton, &QPushButton::clicked, player, &PlayerController::playPause);
+    connect(ui->nextButton, &QPushButton::clicked, player, &PlayerController::next);
+    connect(ui->stopButton, &QPushButton::clicked, player, &PlayerController::stop);
+    connect(ui->progressSlider, &QSlider::sliderMoved, player, &PlayerController::seek);
+    connect(ui->volumeSlider, &QSlider::valueChanged, player, &PlayerController::setVolume);
+    connect(ui->playlistWidget, &QListWidget::itemClicked, this, [this](QListWidgetItem *item){
+        player->playAt(ui->playlistWidget->row(item));
+    });
     connect(ui->removeButton, &QPushButton::clicked, this, &MainWindow::removeSelectedSong);
-    connect(ui->stopButton, &QPushButton::clicked, this, &MainWindow::stopPlayback);
 
-    // Navidrome client
-    navidrome = new NavidromeClient(this);
+    // the player tells the screen what to show
+    connect(player, &PlayerController::playingChanged, this, [this](){
+        ui->playPauseButton->setText(player->playing() ? "Pause" : "Play");
+    });
+    connect(player, &PlayerController::durationChanged, this, [this](){
+        ui->progressSlider->setMaximum(player->duration());
+    });
+    connect(player, &PlayerController::volumeChanged, this, [this](){
+        ui->volumeLabel->setText(QString("Volume: %1%").arg(player->volume()));
+    });
+    connect(player, &PlayerController::positionChanged, this, &MainWindow::showPosition);
+    connect(player, &PlayerController::currentSongChanged, this, &MainWindow::showCurrentSong);
 
+    // the list on screen copies the playlist
+    connect(player, &PlayerController::songAdded, this, [this](const QString &title){
+        ui->playlistWidget->addItem(title);
+    });
+    connect(player, &PlayerController::songRemoved, this, [this](int index){
+        delete ui->playlistWidget->takeItem(index);
+    });
+    connect(player, &PlayerController::playlistCleared, ui->playlistWidget, &QListWidget::clear);
+
+    // start at whatever the slider shows (otherwise audio is 100% while slider says 50%)
+    player->setVolume(ui->volumeSlider->value());
+
+    // Navidrome
     connect(navidrome, &NavidromeClient::requestFailed, this, [this](const QString &message){
         statusBar()->showMessage("Navidrome error: " + message);
         qDebug() << "Navidrome error:" << message;
     });
-    connect(navidrome, &NavidromeClient::songsReceived,
-            this, &MainWindow::onNavidromeSongs);
+    connect(navidrome, &NavidromeClient::songsReceived, player, &PlayerController::addRemoteSongs);
 
     setupPages();
 }
 
 MainWindow::~MainWindow()
 {
-    delete playlist;
     delete ui;
 }
 
@@ -130,96 +116,43 @@ void MainWindow::openFile(){
         "Audio Files (*.mp3 *.wav *.flac *.ogg *.aiff)"
         );
 
-    if (!filePath.isEmpty()){
-        QString title = QFileInfo(filePath).baseName();
-
-        playlist->addSong(title, filePath, 0);
-
-        // adding the song to the visible list
-
-        ui->playlistWidget->addItem(title);
-
-        if (player->playbackState() != QMediaPlayer::PlayingState){
-
-            playlist->setCurrentByIndex(playlist->size() - 1);
-            player->setSource(QUrl::fromLocalFile(filePath));
-            player->play();
-            setWindowTitle("Music Player - " + title);
-            updatePlaylistSelection();
-        }
-
-        qDebug() << "Added to playlist:" << title;
-    }
-
+    if (!filePath.isEmpty())
+        player->addLocalFile(filePath);
 }
 
-// pause logic
-void MainWindow::playPause(){
-    if (player->playbackState() == QMediaPlayer::PlayingState){
-        player->pause();
-    } else {
-        player->play();
-    }
+void MainWindow::removeSelectedSong(){
+    player->removeAt(ui->playlistWidget->currentRow());   // does nothing if no row is selected
 }
 
-void MainWindow::onPositionChanged(qint64 position){
+// ---------------- Showing the player's state ----------------
+
+void MainWindow::showPosition(){
     static qint64 lastSecond= -1;
-    qint64 currentSecond = position / 1000;
+    qint64 currentSecond = player->position() / 1000;
 
-    ui->progressSlider->blockSignals(true);
-    ui->progressSlider->setValue(position);
-    ui->progressSlider->blockSignals(false);
-
+    ui->progressSlider->setValue(player->position());
 
     if (currentSecond != lastSecond){
         lastSecond = currentSecond;
 
-        qint64 duration = player->duration();
+        QString title = player->currentTitle();
         QString status = QString(" %1 / %2 - %3")
-                             .arg(formatTime(position))
-                             .arg(formatTime(duration))
-                             .arg(playlist->getCurrent() ? playlist->getCurrent()->title : "No Song");
+                             .arg(formatTime(player->position()))
+                             .arg(formatTime(player->duration()))
+                             .arg(title.isEmpty() ? "No Song" : title);
         statusBar()->showMessage(status);
     }
 }
 
-void MainWindow::onDurationChanged(qint64 duration) {
-    qDebug() << "Total duration:" << duration / 1000 << "s";
-    ui->progressSlider->setMaximum(duration);
+void MainWindow::showCurrentSong(){
+    ui->playlistWidget->setCurrentRow(player->currentIndex());
 
-    if (playlist->getCurrent()){
-        playlist->getCurrent()->duration = duration;
-    }
-}
-
-// basic forward and back navigation
-void MainWindow::nextSong(){
-    Song* song = playlist->next();
-    if (song){
-        player->setSource(urlFor(song));
-        player->play();
-        setWindowTitle("Music Player - " + song->title);
-        qDebug() << "Now playing:" << song->title;
-
+    if (player->currentIndex() < 0){   // no song, reset to idle
+        setWindowTitle("Music Player");
+        statusBar()->clearMessage();
     } else {
-        qDebug() << "already at the end of the playlist";
+        setWindowTitle("Music Player - " + player->currentTitle());
     }
-
-    updatePlaylistSelection();
-}
-
-void MainWindow::previousSong(){
-    Song* song = playlist->previous();
-    if (song){
-        player->setSource(urlFor(song));
-        player->play();
-        setWindowTitle("Music Player - " + song->title);
-        qDebug() << "Now playing:" << song->title;
-    } else {
-        qDebug() << "Already at the beginning of the playlist";
-    }
-
-    updatePlaylistSelection();
 }
 
 // making the runtime
@@ -235,111 +168,7 @@ QString MainWindow::formatTime(qint64 ms){
 
 }
 
-void MainWindow::onVolumeChanged(int value){
-    float volume = value / 100.0f;
-    audioOutput->setVolume(volume);
-    ui->volumeLabel->setText(QString("Volume: %1%").arg(value));
-}
-
-void MainWindow::onPlaybackStateChanged(QMediaPlayer::PlaybackState state){
-    if (state == QMediaPlayer::PlayingState){
-        ui->playPauseButton->setText("Pause");
-    } else {
-        ui->playPauseButton->setText("Play");
-    }
-}
-
-// Progress slider stuff
-void MainWindow::onSliderMoved(int position) {
-    player->setPosition(position);
-}
-
-// defining playlist things
-void MainWindow::onPlaylistItemClicked(QListWidgetItem *item){
-    int index = ui->playlistWidget->row(item);
-    Song* song = playlist->setCurrentByIndex(index);
-
-    if (song) {
-        player->setSource(urlFor(song));
-        player->play();
-        setWindowTitle("Music Player - " + song->title);
-
-    }
-
-    updatePlaylistSelection();
-
-}
-
-void MainWindow::updatePlaylistSelection(){
-    Song* current = playlist->getCurrent();
-    if (!current) return;
-
-
-    // walking from the head to find the index of the current song
-    int index = 0;
-    Song* node = playlist->getHead();
-    while (node && node != current){
-        node = node->next;
-        index++;
-    }
-    ui->playlistWidget->setCurrentRow(index);
-
-
-}
-
-// auto advance
-void MainWindow::onMediaStatusChanged(QMediaPlayer::MediaStatus status){
-    if (status == QMediaPlayer::EndOfMedia) {
-        Song* current = playlist->getCurrent();
-        if (current && current->next){
-            nextSong();
-        }
-    }
-}
-
-void MainWindow::removeSelectedSong(){
-    int row = ui->playlistWidget->currentRow();
-
-    if (row < 0 ) return;
-
-    Song* song = playlist->getAt(row);
-    if (!song) return;
-
-    bool wasCurrent = (song == playlist->getCurrent());
-
-    playlist->removeSong(song);
-    delete ui->playlistWidget->takeItem(row);
-    // checks if the removed song was playing
-    if (wasCurrent){
-        Song* newCurrent = playlist->getCurrent();
-        if (newCurrent){
-            //updating if there is a new song in line, statrts playing it and moves along
-            player->setSource(urlFor(newCurrent));
-            player->play();
-            setWindowTitle("Music Player - " + newCurrent->title);
-            updatePlaylistSelection();
-        } else { // there is no next song, reset to idle
-            player->stop();
-            player->setSource(QUrl());
-            setWindowTitle("Music Player");
-            statusBar()->clearMessage();
-
-        }
-    }
-}
-
-void MainWindow::stopPlayback(){
-    player->stop();
-}
-
-// ---------------- Navidrome ----------------
-
-// Decides where a song's audio comes from
-QUrl MainWindow::urlFor(const Song* song) const {
-    if (!song->songId.isEmpty())
-        return navidrome->streamUrl(song->songId);   // remote: build a fresh stream URL
-    return QUrl::fromLocalFile(song->filePath);        // local file
-}
+// ---------------- Pages ----------------
 
 // Puts the login page and the player in a stack, which shows one page at a time
 void MainWindow::setupPages(){
@@ -389,10 +218,7 @@ void MainWindow::onLoggedIn(){
 
 // Empties the player and goes back to the login page
 void MainWindow::onLoggedOut(){
-    player->stop();
-    player->setSource(QUrl());
-    playlist->clear();
-    ui->playlistWidget->clear();
+    player->clear();   // also empties the list on screen, through playlistCleared
     ui->progressSlider->setValue(0);
 
     setPlayerActionsEnabled(false);
@@ -401,27 +227,4 @@ void MainWindow::onLoggedOut(){
 
     pages->setCurrentWidget(loginPage);
     loginPage->setFocus();
-}
-
-void MainWindow::onNavidromeSongs(const QList<RemoteSong> &songs){
-    int firstNewIndex = playlist->size();
-
-    for (const RemoteSong &s : songs){
-        QString label = s.artist.isEmpty() ? s.title : s.artist + " - " + s.title;
-        // filePath stays empty: remote songs are found by their ID instead
-        playlist->addSong(label, QString(), s.durationMs, s.id);
-        ui->playlistWidget->addItem(label);
-    }
-    qDebug() << "Loaded" << songs.size() << "songs from Navidrome";
-
-    // If nothing is playing, start the first song we just added
-    if (!songs.isEmpty() && player->playbackState() != QMediaPlayer::PlayingState){
-        Song* first = playlist->setCurrentByIndex(firstNewIndex);
-        if (first){
-            player->setSource(urlFor(first));
-            player->play();
-            setWindowTitle("Music Player - " + first->title);
-            updatePlaylistSelection();
-        }
-    }
 }

@@ -12,6 +12,15 @@ Rectangle {
     readonly property color errorColor: "#c0392b"
     color: "#f4f1ec"
 
+    // Colors for the fields and the button. Without these they follow the
+    // computer's light or dark mode, and turn black in dark mode.
+    palette.base: "white"
+    palette.text: textColor
+    palette.placeholderText: "#8a8a8a"
+    palette.button: "#e0dbd2"
+    palette.buttonText: textColor
+    palette.mid: "#b8b2a7"
+
     // true when we remember someone, so they only need to type their password
     readonly property bool knownUser: loginController.savedUsername !== ""
 

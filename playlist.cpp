@@ -85,7 +85,7 @@ Song* Playlist::previous() {
     return nullptr;
 }
 
-Song* Playlist::getCurrent(){
+Song* Playlist::getCurrent() const {
     return current;
 }
 

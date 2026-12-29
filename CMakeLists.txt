@@ -28,6 +28,7 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         playlist.h playlist.cpp
         navidromeclient.h navidromeclient.cpp
         logincontroller.h logincontroller.cpp
+        playercontroller.h playercontroller.cpp
     )
 
     # QML files are built into the app, at qrc:/qt/qml/PlayerUi/

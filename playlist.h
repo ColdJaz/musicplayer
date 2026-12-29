@@ -16,7 +16,7 @@ public:
 
     Song* next();
     Song* previous();
-    Song* getCurrent();
+    Song* getCurrent() const;
     Song* getHead() const;
     // helping display the playlist
     Song* setCurrentByIndex(int index);
